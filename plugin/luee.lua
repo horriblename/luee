@@ -110,7 +110,7 @@ local function completion(ArgLead)
 end
 
 local function luee_cmd(args)
-  local ast, err = require('luee.parser').parse("return " .. args.args, "main.luee")
+  local ast, err = require('luee.parser').parse("return " .. args.args, "main.luee", true)
   if ast == nil then
     vim.notify(err --[[@as string]], vim.log.levels.ERROR)
     return

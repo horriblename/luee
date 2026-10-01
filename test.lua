@@ -62,7 +62,7 @@ local function summary()
   local sum_err = sum(elapsed_err)
   local avg_all = (sum_ok + sum_err) / (#elapsed_ok + #elapsed_err)
   print('average time for ok cases (ms):  ', (sum_ok / #elapsed_ok) * 1000)
-  print('average time for err cases (ms): ', (sum_ok / #elapsed_ok) * 1000)
+  print('average time for err cases (ms): ', (sum_err / #elapsed_err) * 1000)
   print('total average time (ms):         ', avg_all * 1000)
 end
 
@@ -4040,6 +4040,14 @@ e = [=[
 { `Set{ { `Id "gl_f_ct" }, { `Number "0" } }, `Set{ { `Id "f" }, { `Function{ {  }, { `If{ `Op{ "le", `Id "gl_f_ct", `Number "0" }, { `Set{ { `Id "gl_f_ct" }, { `Number "1" } }, `Return{ `Number "1000" } } }, `Return{ `Op{ "unm", `Number "1000" } } } } } }, `Call{ `Id "print", `Op{ "gt", `Call{ `Id "f", `String "1st call" }, `Call{ `Id "f", `String "2nd call" } } }, `Set{ { `Id "gl_f_ct" }, { `Number "0" } }, `Call{ `Id "print", `Op{ "lt", `Call{ `Id "f", `String "1st call" }, `Call{ `Id "f", `String "2nd call" } } } }
 ]=]
 
+r = parse(s)
+assert_eq(r, e)
+
+-- regression: f(-1)
+s = [[f(-1)]]
+e = [=[
+{ `Call{ `Id "f", `Op{ "unm", `Number "1" } } }
+]=]
 r = parse(s)
 assert_eq(r, e)
 

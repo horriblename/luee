@@ -339,10 +339,12 @@ function exp2str(exp)
     elseif exp[1] == "assign" then
       return assignexpr2str(exp)
     end
-    str = exp2str(exp[2])
-    str = str .. op2str(exp[1])
     if exp[3] ~= nil then
+      str = exp2str(exp[2])
+      str = str .. op2str(exp[1])
       str = str .. exp2str(exp[3])
+    else
+      str = op2str(exp[1]) .. exp2str(exp[2])
     end
   elseif tag == "Paren" then -- `Paren{ expr }
     str = "( " .. exp2str(exp[1]) .. " )"

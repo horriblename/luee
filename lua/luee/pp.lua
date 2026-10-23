@@ -67,12 +67,18 @@ end
 function var2str(var)
   local tag = var.tag
   local str = "`" .. tag
-  if tag == "Id" then        -- `Id{ <string> }
+  if tag == "Id" then          -- `Id{ <string> }
     str = str .. " " .. name2str(var[1])
-  elseif tag == "Index" then -- `Index{ expr expr }
+  elseif tag == "Index" or     -- `Index{ expr expr }
+      tag == "ArrowIndex" then -- `ArrowIndex{expr expr expr*}
     str = str .. "{ "
     str = str .. exp2str(var[1]) .. ", "
     str = str .. exp2str(var[2])
+    if var[3] then -- ArrowIndex only, if any
+      for i = 3, #var do
+        str = str .. ", " .. exp2str(var[i])
+      end
+    end
     str = str .. " }"
   elseif tag == "Commat" then
     str = str .. " " .. string2str(var[1])
@@ -181,10 +187,11 @@ function exp2str(exp)
       end
     end
     str = str .. " }"
-  elseif tag == "Commat" then -- `Commat{ <char> }
+  elseif tag == "Commat" then  -- `Commat{ <char> }
     str = str .. " " .. string2str(exp[1])
-  elseif tag == "Id" or       -- `Id{ <string> }
-      tag == "Index" then     -- `Index{ expr expr }
+  elseif tag == "Id" or        -- `Id{ <string> }
+      tag == "Index" or
+      tag == "ArrowIndex" then -- `Index{ expr expr }
     str = var2str(exp)
   else
     error("expecting an expression, but got a " .. tag)

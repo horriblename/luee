@@ -120,6 +120,8 @@ local labels = {
 
   ["ErrAssExpr"] = "expected an expression after '=' in assignment expression",
   ["ErrPipeExpr"] = "expected an expression after '|>'",
+  ["ErrArrowExpr"] = "expected an expression after '->'",
+  ["ErrArrowCall"] = "expected a call on right-hand-side of '->'",
   ["ErrOrExpr"] = "expected an expression after 'or'",
   ["ErrAndExpr"] = "expected an expression after 'and'",
   ["ErrRelExpr"] = "expected an expression after the relational operator",
@@ -296,6 +298,8 @@ local function makeIndexOrCall(t1, t2)
       table.insert(t, v)
     end
     return t
+  elseif t2.tag == "ArrowIndex" then
+    return { tag = "ArrowIndex", pos = t1.pos, end_pos = t2.end_pos, t1, unpack(t2) }
   end
   return { tag = "Index", pos = t1.pos, end_pos = t2.end_pos, [1] = t1, [2] = t2[1] }
 end
@@ -404,7 +408,9 @@ local G = {
     return exp.tag == "Id" or exp.tag == "Index" or exp.tag == "Commat", exp
   end),
 
-  SuffixedExpr = Cf(V "PrimaryExpr" * (V "Index" + V "Call") ^ 0, makeIndexOrCall) + tagC("Commat", V "CommatToken"),
+  -- FIXME: a->f(x) is parsed as (a->f)(x) :c
+  SuffixedExpr = Cf(V "PrimaryExpr" * (V "Index" + V "Call" + V "ArrowIndex") ^ 0, makeIndexOrCall)
+      + tagC("Commat", V "CommatToken"),
   PrimaryExpr  = V "Id" + tagC("Paren", sym("(") * expectClosing(expect(V "Expr", "ExprParen"), sym(")"), "CParenExpr")),
   Index        = tagC("DotIndex",
         expectClosing(sym("." * -P "."), V "StrId" + tagC("String", V "String") + tagC("Number", token(C(V "Int"))),
@@ -412,6 +418,12 @@ local G = {
       + tagC("ArrayIndex",
         sym("[" * -P(S "=["))
         * expectClosing(expect(V "Expr", "ExprIndex"), sym("]"), "CBracketIndex")),
+  -- It's only called Arrow"Index" because I want it to have the same binding power as index operators.
+  -- PrimaryExpr as RHS allows "x->2" and "x->true" but like, they're just semantic errors :)
+  ArrowIndex   = tagC("ArrowIndex",
+    expectClosing(sym("->"),
+      Cg(expectClosing(V "PrimaryExpr", V "FuncArgs", "ArrowCall")), "ArrowExpr")
+  ),
   Call         = tagC("Invoke",
         Cg(expectClosing(expectClosing(sym(":" * -P ":"), V "StrId", "NameMeth"), V "FuncArgs", "MethArgs")))
       + tagC("Call", V "FuncArgs"),
@@ -522,7 +534,7 @@ local G = {
       + sym(">>") / "shr",
   ConcatOp     = sym("..") / "concat",
   AddOp        = sym("+") / "add"
-      + sym("-") / "sub",
+      + sym("-" * -P ">") / "sub",
   MulOp        = sym("*") / "mul"
       + sym("//") / "idiv"
       + sym("/") / "div"

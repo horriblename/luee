@@ -282,13 +282,20 @@ end
 
 function traverse_var(env, var)
   local tag = var.tag
-  if tag == "Id" then        -- `Id{ <string> }
+  if tag == "Id" then          -- `Id{ <string> }
     return true
-  elseif tag == "Index" then -- `Index{ expr expr }
+  elseif tag == "Index" or     -- `Index{ expr expr }
+      tag == "ArrowIndex" then -- `ArrowIndex{expr expr expr*}
     local status, msg = traverse_exp(env, var[1])
     if not status then return status, msg end
     status, msg = traverse_exp(env, var[2])
     if not status then return status, msg end
+    if var[3] then -- only ArrowIndex
+      for i = 3, #var do
+        status, msg = traverse_exp(env, var[i])
+        if not status then return status, msg end
+      end
+    end
     return true
   elseif tag == "Commat" then
     return true
@@ -331,6 +338,8 @@ function traverse_exp(env, exp)
     return traverse_var(env, exp)
   elseif tag == "Fn" then
     return traverse_fn(env, exp)
+  elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr expr }
+    return traverse_var(env, exp)
   elseif tag == "Commat" then
     return true
   else

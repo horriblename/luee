@@ -242,6 +242,17 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+-- arrow "index"
+s = [=[
+x = a.b[3]->f(x)->(|x| x.y)()->as(1, 2):foo()
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `Invoke{ `ArrowIndex{ `ArrowIndex{ `ArrowIndex{ `Index{ `Index{ `Id "a", `String "b" }, `Number "3" }, `Id "f", `Id "x" }, `Paren{ Fn{ { `Id "x" }, `Index{ `Id "x", `String "y" } } } }, `Id "as", `Number "1", `Number "2" }, `String "foo" } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
 -- chained dot index with string
 
 s = [=[
@@ -1606,6 +1617,43 @@ test.lua:2:1: syntax error, expected an expression after fn(...)
 
 r = parse(s)
 assert_eq(r, e)
+
+-- bar function
+
+s = [=[
+a = |x|
+]=]
+e = [=[
+test.lua:2:1: syntax error, expected an expression after |...|
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- arrow "index"
+
+s = [=[
+a = x.1->
+]=]
+e = [=[
+test.lua:2:1: syntax error, expected an expression after '->'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- arrow "index" without RHS call
+
+s = [=[
+a = x.1->y
+]=]
+e = [=[
+test.lua:2:1: syntax error, expected a call on right-hand-side of '->'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
 
 -- "@a"
 

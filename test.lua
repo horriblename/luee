@@ -168,6 +168,19 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+--- bar functions
+
+s = [[
+x = |a,b| a + b
+y = 12 |> |y| y * 3 |> g
+]]
+e = [=[
+{ `Set{ { `Id "x" }, { Fn{ { `Id "a", `Id "b" }, `Op{ "add", `Id "a", `Id "b" } } } }, `Set{ { `Id "y" }, { `Op{ "pipe", `Op{ "pipe", `Number "12", Fn{ { `Id "y" }, `Op{ "mul", `Id "y", `Number "3" } } }, `Id "g" } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
 --- "@a"
 
 s = [[

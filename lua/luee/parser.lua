@@ -103,6 +103,7 @@ local labels = {
   ["ErrNameFunc2"] = "expected a method name after ':'",
   ["ErrOParenPList"] = "expected '(' for the parameter list",
   ["ErrCParenPList"] = "expected ')' to close the parameter list",
+  ["ErrCBarPList"] = "expected '|' to close the parameter list",
   ["ErrEndFunc"] = "expected 'end' to close the function body",
   ["ErrParList"] = "expected a variable name or '...' after ','",
 
@@ -115,6 +116,7 @@ local labels = {
   ["ErrExprList"] = "expected an expression after ','",
 
   ["ErrFnBody"] = "expected an expression after fn(...)",
+  ["ErrBarFnBody"] = "expected an expression after |...|",
 
   ["ErrAssExpr"] = "expected an expression after '=' in assignment expression",
   ["ErrPipeExpr"] = "expected an expression after '|>'",
@@ -360,8 +362,19 @@ local G = {
   AssExpr      = V "PipeExpr" * -V "AssOp"
       + V "VarExpr" * expectClosing(V "AssOp", V "AssExpr", "AssExpr") ^ -1 / binaryOp,
   PipeExpr     = chainOp(V "FnExpr", V "PipeOp", "PipeExpr"),
-  FnExpr       = Cp() * kw("fn") * V "FuncParams" * expectClosing(Cp(), V "OrExpr", "FnBody") / makeFn
-      + V "OrExpr",
+  FnExpr       =
+      Cp()
+      * kw("fn")
+      * V "FuncParams"
+      * expectClosing(Cp(), V "BarFnExpr", "FnBody")
+      / makeFn + V "BarFnExpr",
+  BarFnExpr    =
+      Cp()
+      * sym("|")
+      * V "ParList"
+      * expect(sym("|"), "CBarPList")
+      * expectClosing(Cp(), V "OrExpr", "BarFnBody")
+      / makeFn + V "OrExpr",
   OrExpr       = chainOp(V "AndExpr", V "OrOp", "OrExpr"),
   AndExpr      = chainOp(V "RelExpr", V "AndOp", "AndExpr"),
   RelExpr      = chainOp(V "BOrExpr", V "RelOp", "RelExpr"),

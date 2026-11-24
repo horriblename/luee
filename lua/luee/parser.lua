@@ -308,6 +308,17 @@ local function makeFn(start, params, body_start, body)
   return { tag = "Fn", pos = start, end_pos = body.end_pos, pos_body = body_start, [1] = params, [2] = body }
 end
 
+-- {x.y.z = v} -> {x = {y = {z = v}}}
+local function makeDottedField(keys, value)
+  for i = #keys, 2, -1 do
+    value = {
+      tag = "Table", pos = keys[i].pos, end_pos = value.end_pos,
+      { tag = "Pair", pos = keys[i].pos, end_pos = value.end_pos, keys[i], value },
+    }
+  end
+  return { tag = "Pair", pos = keys[1].pos, end_pos = value.end_pos, keys[1], value }
+end
+
 -- grammar
 local G = {
   V "Lua",
@@ -436,7 +447,10 @@ local G = {
   Table        = tagC("Table", sym("{") * V "FieldList" ^ -1 * expect(sym("}"), "CBraceTable")),
   FieldList    = sepBy(V "Field", V "FieldSep") * V "FieldSep" ^ -1,
   Field        = tagC("Pair", V "FieldKey" * expect(sym("="), "EqField") * expect(V "Expr", "ExprField"))
+      + V "DottedField"
       + V "Expr",
+  DottedField  = Ct(V "StrId" * (sym("." * -P(".")) * expect(V "StrId", "NameIndex")) ^ 1)
+      * #("=" * -P("=")) * sym("=") * expect(V "Expr", "ExprField") / makeDottedField,
   FieldKey     = sym("[" * -P(S "=[")) * expect(V "Expr", "ExprFKey") * expect(sym("]"), "CBracketFKey")
       + V "StrId" * #("=" * -P "="),
   FieldSep     = sym(",") + sym(";"),

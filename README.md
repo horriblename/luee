@@ -110,3 +110,16 @@ binding power than any other Luee/Lua operator.
 > ```lua
 > x = (y = 3)
 > ```
+
+## Dotted table keys
+
+A dotted name can be used as a table field key. It expands to nested tables:
+
+```vim
+:Luee {x.y.z = 3}
+" transpiles to
+:lua= { ["x"] = { ["y"] = { ["z"] = 3 } } }
+```
+
+Segments must be identifiers. A dotted expression without a trailing `=`, such
+as `{x.y}`, is still parsed as a regular expression field.

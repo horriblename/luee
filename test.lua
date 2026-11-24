@@ -1470,6 +1470,68 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+-- dotted table keys: {x.y.z = v} -> {x = {y = {z = v}}}
+s = [=[
+t = {x.y = 3}
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Pair{ `String "x", `Table{ `Pair{ `String "y", `Number "3" } } } } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = {x.y.z = 3}
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Pair{ `String "x", `Table{ `Pair{ `String "y", `Table{ `Pair{ `String "z", `Number "3" } } } } } } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = { x . y . z = fn(q) q + 1 }
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Pair{ `String "x", `Table{ `Pair{ `String "y", `Table{ `Pair{ `String "z", Fn{ { `Id "q" }, `Op{ "add", `Id "q", `Number "1" } } } } } } } } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = {x.y = {a.b = 2}, z = 4}
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Pair{ `String "x", `Table{ `Pair{ `String "y", `Table{ `Pair{ `String "a", `Table{ `Pair{ `String "b", `Number "2" } } } } } } }, `Pair{ `String "z", `Number "4" } } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- dotted expressions without '=' stay expressions
+s = [=[
+t = {x.y, z}
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Index{ `Id "x", `String "y" }, `Id "z" } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = {x.y == 1}
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Table{ `Op{ "eq", `Index{ `Id "x", `String "y" }, `Number "1" } } } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
 -- vararg
 
 s = [=[
@@ -3625,6 +3687,26 @@ x.
 ]=]
 e = [=[
 test.lua:2:1: syntax error, expected a field name after '.'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = {x. = 3}
+]=]
+e = [=[
+test.lua:1:9: syntax error, expected a field name after '.'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = {x.y. = 3}
+]=]
+e = [=[
+test.lua:1:11: syntax error, expected a field name after '.'
 ]=]
 
 r = parse(s)

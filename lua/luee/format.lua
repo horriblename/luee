@@ -131,7 +131,7 @@ function var2str(var)
   if tag == "Id" then        -- `Id{ <string> }
     str = var[1]
   elseif tag == "Index" then -- `Index{ expr expr }
-    str = exp2str(var[1])
+    str = var[1].tag == "InterpStr" and "(" .. exp2str(var[1]) .. ")" or exp2str(var[1])
     str = str .. "["
     str = str .. exp2str(var[2])
     str = str .. "]"
@@ -324,6 +324,12 @@ function exp2str(exp)
     str = number2str(exp[1])
   elseif tag == "String" then   -- `String{ <string> }
     str = string2str(exp[1])
+  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | expr )* }
+    local parts = {}
+    for _, v in ipairs(exp) do
+      parts[#parts + 1] = v.literal and exp2str(v) or "tostring(" .. exp2str(v) .. ")"
+    end
+    str = #parts > 0 and table.concat(parts, " .. ") or '""'
   elseif tag == "Function" then -- `Function{ { `Id{ <string> }* `Dots? } block }
     str = "function"
     str = str .. parlist2str(exp[1])
@@ -356,7 +362,7 @@ function exp2str(exp)
   elseif tag == "Paren" then -- `Paren{ expr }
     str = "( " .. exp2str(exp[1]) .. " )"
   elseif tag == "Call" then  -- `Call{ expr expr* }
-    str = exp2str(exp[1])
+    str = exp[1].tag == "InterpStr" and "(" .. exp2str(exp[1]) .. ")" or exp2str(exp[1])
     str = str .. "("
     if exp[2] then
       str = str .. exp2str(exp[2])
@@ -366,7 +372,7 @@ function exp2str(exp)
     end
     str = str .. ")"
   elseif tag == "Invoke" then -- `Invoke{ expr `String{ <string> } expr* }
-    str = exp2str(exp[1]) .. ":"
+    str = (exp[1].tag == "InterpStr" and "(" .. exp2str(exp[1]) .. ")" or exp2str(exp[1])) .. ":"
     str = str .. exp[2][1]    -- for some reason this is a `String
     str = str .. "("
     if exp[3] then

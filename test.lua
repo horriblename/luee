@@ -2,6 +2,7 @@
 
 local parser = require "luee.parser"
 local pp = require "luee.pp"
+local format = require "luee.format"
 local validator = require "luee.validator"
 
 -- expected result, result, subject
@@ -15,7 +16,8 @@ local elapsed_ok = {}
 local elapsed_err = {}
 
 local function assert_eq(a, b)
-  if a ~= b then
+  local ok = a == b
+  if not ok then
     fail_count = fail_count + 1
 
     local maybe_source_file = debug.getinfo(2).source:gsub('^@', '')
@@ -28,6 +30,7 @@ local function assert_eq(a, b)
   else
     pass_count = pass_count + 1
   end
+  return ok
 end
 
 local function parse(src)
@@ -553,6 +556,117 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+-- interpolated strings: `abc {x}` -> "abc " .. tostring(x)
+s = [=[
+t = `abc {x}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "abc ", `Id "x" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "abc " .. tostring(x)]=])
+end
+
+s = [=[
+t = `a {x} b {y+1}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "a ", `Id "x", `String " b ", `Op{ "add", `Id "y", `Number "1" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "a " .. tostring(x) .. " b " .. tostring(y+1)]=])
+end
+
+-- {{ and }} escape to literal braces
+s = [=[
+t = `{{x}} and {x}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "{x} and ", `Id "x" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "{x} and " .. tostring(x)]=])
+end
+
+-- braces in expressions are parsed by the expression grammar
+s = [=[
+t = `{ {x = 1} }`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `Table{ `Pair{ `String "x", `Number "1" } } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = tostring({ ["x"] = 1 })]=])
+end
+
+-- nested interpolated strings
+s = [=[
+t = `nested {`in {x}`}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "nested ", `InterpStr{ `String "in ", `Id "x" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "nested " .. tostring("in " .. tostring(x))]=])
+end
+
+-- suffixes apply to the interpolated string
+s = [=[
+t = `hi {x}`:sub(1)
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `Invoke{ `InterpStr{ `String "hi ", `Id "x" }, `String "sub", `Number "1" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = ("hi " .. tostring(x)):sub(1)]=])
+end
+
+-- interpolated String expressions are still passed through tostring
+s = [=[
+t = `{"hi"} {x}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "hi", `String " ", `Id "x" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = tostring("hi") .. " " .. tostring(x)]=])
+end
+
+-- empty interpolated strings
+s = [=[
+t = ``
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{  } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = ""]=])
+end
+
 -- syntax error
 
 -- floating points
@@ -662,6 +776,48 @@ string'
 ]=]
 e = [=[
 test.lua:3:18: syntax error, unclosed string
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- interpolated string errors
+
+s = [=[
+t = `abc
+]=]
+e = [=[
+test.lua:2:1: syntax error, expected '`' to close the interpolated string
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = `{}`
+]=]
+e = [=[
+test.lua:1:7: syntax error, expected an expression inside '{...}'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = `{x`
+]=]
+e = [=[
+test.lua:1:8: syntax error, expected '}' to close the interpolation
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+t = `{x.}`
+]=]
+e = [=[
+test.lua:1:9: syntax error, expected a field name after '.'
 ]=]
 
 r = parse(s)

@@ -28,6 +28,7 @@ expr:
   | `Boolean{ <boolean> }
   | `Number{ <number> }
   | `String{ <string> }
+  | `InterpStr{ ( `String | expr )* }   -- string chunks and interpolated exprs
   | `Function{ { `Id{ <string> }* `Dots? } block }
   | `Table{ ( `Pair{ expr expr } | expr )* }
   | `Op{ opid expr expr? }
@@ -158,6 +159,9 @@ local labels = {
 
   ["ErrMissingCommatTarget"] = "expected a non-whitespace character after '@'",
   ["ErrQuote"] = "unclosed string",
+  ["ErrInterpClose"] = "expected '`' to close the interpolated string",
+  ["ErrExprInterp"] = "expected an expression inside '{...}'",
+  ["ErrCloseInterp"] = "expected '}' to close the interpolation",
   ["ErrHexEsc"] = "expected exactly two hexadecimal digits after '\\x'",
   ["ErrOBraceUEsc"] = "expected '{' after '\\u'",
   ["ErrDigitUEsc"] = "expected one or more hexadecimal digits for the UTF-8 code point",
@@ -319,6 +323,20 @@ local function makeDottedField(keys, value)
   return { tag = "Pair", pos = keys[1].pos, end_pos = value.end_pos, keys[1], value }
 end
 
+-- `abc {x}` -> `InterpStr{ `String "abc ", `Id "x" }` (joined by the formatter)
+local function makeInterpString(node)
+  local chunks = {}
+  for i, chunk in ipairs(node[1]) do
+    if type(chunk) == "string" then
+      chunks[i] = { tag = "String", pos = node.pos, end_pos = node.end_pos,
+        literal = true, [1] = chunk }
+    else
+      chunks[i] = chunk
+    end
+  end
+  return { tag = "InterpStr", pos = node.pos, end_pos = node.end_pos, unpack(chunks) }
+end
+
 -- grammar
 local G = {
   V "Lua",
@@ -422,7 +440,8 @@ local G = {
   -- FIXME: a->f(x) is parsed as (a->f)(x) :c
   SuffixedExpr = Cf(V "PrimaryExpr" * (V "Index" + V "Call" + V "ArrowIndex") ^ 0, makeIndexOrCall)
       + tagC("Commat", V "CommatToken"),
-  PrimaryExpr  = V "Id" + tagC("Paren", sym("(") * expectClosing(expect(V "Expr", "ExprParen"), sym(")"), "CParenExpr")),
+  PrimaryExpr  = V "Id" + V "InterpStr"
+      + tagC("Paren", sym("(") * expectClosing(expect(V "Expr", "ExprParen"), sym(")"), "CParenExpr")),
   Index        = tagC("DotIndex",
         expectClosing(sym("." * -P "."), V "StrId" + tagC("String", V "String") + tagC("Number", token(C(V "Int"))),
           "NameIndex"))
@@ -487,6 +506,14 @@ local G = {
   Int          = digit ^ 1,
 
   String       = token(V "ShortStr" + V "LongStr"),
+  InterpStr    = tagC("InterpStr", token(expectClosing(
+      P "`" * Ct((V "InterpLit" + V "InterpExpr") ^ 0), P "`", "InterpClose"))) / makeInterpString,
+  InterpLit    = Cs((P "\\`" / "`"
+      + V "EscSeq"
+      + P "{{" / "{" + P "}}" / "}"
+      + (P(1) - S "`{}")) ^ 1),
+  InterpExpr   = P "{" * V "Skip" * expect(V "Expr", "ExprInterp")
+      * expectClosing(V "Skip", P "}", "CloseInterp"),
   ShortStr     = P '"' * Cs((V "EscSeq" + (P(1) - S '"\n')) ^ 0) * expect(P '"', "Quote")
       + P "'" * Cs((V "EscSeq" + (P(1) - S "'\n")) ^ 0) * expect(P "'", "Quote"),
 

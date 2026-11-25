@@ -21,6 +21,7 @@ under MIT.
 
 ```lua
 fn(x) x+y
+-- |x| x+y
 
 -- transpiles to
 
@@ -47,7 +48,7 @@ vim.inspect((function(x) return x .. '.' end)(string.format('(%s)', 'hi')))
 Pipe operators have weaker binding power than the assignment operator, but
 stronger than `fn`
 
-# Example
+### Example
 
 ```vim
 :Luee vim.opt.rtp:get() |> vim.iter() |> fn(x) x:filter(fn(x) x:match('luee'))
@@ -123,3 +124,25 @@ A dotted name can be used as a table field key. It expands to nested tables:
 
 Segments must be identifiers. A dotted expression without a trailing `=`, such
 as `{x.y}`, is still parsed as a regular expression field.
+
+## Interpolated strings
+
+Backtick-delimited strings interpolate `{expr}` values through `tostring`:
+
+```vim
+:Luee `abc {x}`
+" transpiles to
+:lua= "abc " .. tostring(x)
+```
+
+`{{` and `}}` produce literal braces. Escape characters follow quoted string
+rules.
+
+```vim
+:Luee `{{x}} and 100\n {x}`
+" transpiles to
+:lua= "{x} and 100\n " .. tostring(x)
+```
+
+Interpolations may contain any expression, including nested interpolated
+strings.

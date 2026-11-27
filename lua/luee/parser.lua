@@ -29,6 +29,7 @@ expr:
   | `Number{ <number> }
   | `String{ <string> }
   | `InterpStr{ ( `String | expr )* }   -- string chunks and interpolated exprs
+  | `DotFn{ `String{ <string> } }        -- .abc -> function(x) return x.abc end
   | `Function{ { `Id{ <string> }* `Dots? } block }
   | `Table{ ( `Pair{ expr expr } | expr )* }
   | `Op{ opid expr expr? }
@@ -312,6 +313,11 @@ local function makeFn(start, params, body_start, body)
   return { tag = "Fn", pos = start, end_pos = body.end_pos, pos_body = body_start, [1] = params, [2] = body }
 end
 
+-- .abc -> function(x) return x.abc end
+local function makeDotFn(start, key)
+  return { tag = "DotFn", pos = start, end_pos = key.end_pos, [1] = key }
+end
+
 -- {x.y.z = v} -> {x = {y = {z = v}}}
 local function makeDottedField(keys, value)
   for i = #keys, 2, -1 do
@@ -417,7 +423,10 @@ local G = {
   ShiftExpr    = chainOp(V "ConcatExpr", V "ShiftOp", "ShiftExpr"),
   ConcatExpr   = V "AddExpr" * (V "ConcatOp" * expect(V "ConcatExpr", "ConcatExpr")) ^ -1 / binaryOp,
   AddExpr      = chainOp(V "MulExpr", V "AddOp", "AddExpr"),
-  MulExpr      = chainOp(V "UnaryExpr", V "MulOp", "MulExpr"),
+  MulExpr      = chainOp(V "DotFnExpr", V "MulOp", "MulExpr"),
+  -- DotFnExpr binds tighter than multiplication but looser than unary operators.
+  DotFnExpr    = Cp() * sym("." * -P ".") * V "StrId" / makeDotFn
+      + V "UnaryExpr",
   UnaryExpr    = V "UnaryOp" * expect(V "UnaryExpr", "UnaryExpr") / unaryOp
       + V "PowExpr",
   PowExpr      = V "SimpleExpr" * (V "PowOp" * expect(V "UnaryExpr", "PowExpr")) ^ -1 / binaryOp,

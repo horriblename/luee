@@ -299,7 +299,8 @@ local function pipe2str(exp)
     tag = "Call",
     pos = exp.pos,
     end_pos = exp.end_pos,
-    [1] = {
+    -- DotFn already formats as a parenthesized function value.
+    [1] = rhs.tag == "DotFn" and rhs or {
       tag = "Paren",
       pos = exp[3].pos,
       end_pos = exp[3].end_pos,
@@ -342,6 +343,8 @@ function exp2str(exp)
     str = str .. "return "
     str = str .. exp2str(exp[2])
     str = str .. " end "
+  elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
+    str = "(function(x)return x[" .. exp2str(exp[1]) .. "] end)"
   elseif tag == "Table" then -- `Table{ ( `Pair{ expr expr } | expr )* }
     str = fieldlist2str(exp)
   elseif tag == "Op" then    -- `Op{ opid expr expr? }

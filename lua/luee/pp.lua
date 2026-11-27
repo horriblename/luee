@@ -160,6 +160,8 @@ function exp2str(exp)
     str = str .. parlist2str(exp[1]) .. ", "
     str = str .. exp2str(exp[2])
     str = str .. " }"
+  elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
+    str = str .. "{ " .. exp2str(exp[1]) .. " }"
   elseif tag == "Table" then -- `Table{ ( `Pair{ expr expr } | expr )* }
     str = str .. fieldlist2str(exp)
   elseif tag == "Op" then    -- `Op{ opid expr expr? }

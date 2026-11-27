@@ -184,6 +184,50 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+--- dot function shorthand: .abc -> function(x) return x.abc end
+
+s = [=[
+x = .abc
+y = z |> .abc
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `DotFn{ `String "abc" } } }, `Set{ { `Id "y" }, { `Op{ "pipe", `Id "z", `DotFn{ `String "abc" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+x = (function(x)return x["abc"] end)
+y = (function(x)return x["abc"] end)(z)]=])
+end
+
+-- DotFnExpr binds tighter than multiplication but looser than unary operators
+s = [=[
+x = 1 * .abc
+y = fn(z) .abc
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `Op{ "mul", `Number "1", `DotFn{ `String "abc" } } } }, `Set{ { `Id "y" }, { Fn{ { `Id "z" }, `DotFn{ `String "abc" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+x = 1*(function(x)return x["abc"] end)
+y = function(z)return (function(x)return x["abc"] end) end ]=])
+end
+
+-- leading-dot decimals are still numbers
+s = [=[
+x = .5
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `Number "0.5" } } }
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
 --- "@a"
 
 s = [[

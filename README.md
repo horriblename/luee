@@ -33,6 +33,19 @@ end
 Fn expressions have weaker binding power than pipe operators but stronger
 binding power than any other lua operator
 
+`.abc` is shorthand for `fn(x) x.abc`. It binds tighter than multiplication
+but looser than unary operators:
+
+```lua
+.abc
+
+-- transpiles to
+
+function(x)
+    return x.abc
+end
+```
+
 ## Pipe operator
 
 Left-associative.

@@ -197,8 +197,45 @@ e = [=[
 r = parse(s)
 if assert_eq(r, e) then
   assert_eq(format.tostring(parser.parse(s, filename)), [=[
-x = (function(x)return x["abc"] end)
-y = (function(x)return x["abc"] end)(z)]=])
+x = (function(_dot_arg_1)return _dot_arg_1["abc"] end)
+y = (function(_dot_arg_2)return _dot_arg_2["abc"] end)(z)]=])
+end
+
+--- dot pick shorthand: .{x,y,z} -> function(x) return {x=x.x, y=x.y, z=x.z} end
+
+s = [=[
+f = .{x,y,z}
+g = t |> .{x,y}
+]=]
+e = [=[
+{ `Set{ { `Id "f" }, { `DotPick{ `String "x", `String "y", `String "z" } } }, `Set{ { `Id "g" }, { `Op{ "pipe", `Id "t", `DotPick{ `String "x", `String "y" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+f = (function(_dot_arg_1)return {x=_dot_arg_1["x"], y=_dot_arg_1["y"], z=_dot_arg_1["z"]} end)
+g = (function(_dot_arg_2)return {x=_dot_arg_2["x"], y=_dot_arg_2["y"]} end)(t)]=])
+
+  -- each formatter call starts from a fresh counter
+  local ast = parser.parse(s, filename)
+  assert_eq(format.tostring(ast), format.tostring(ast))
+end
+
+-- DotPickExpr binds tighter than multiplication but looser than unary operators
+s = [=[
+x = 1 * .{a,b}
+y = fn(z) .{a}
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `Op{ "mul", `Number "1", `DotPick{ `String "a", `String "b" } } } }, `Set{ { `Id "y" }, { Fn{ { `Id "z" }, `DotPick{ `String "a" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+x = 1*(function(_dot_arg_1)return {a=_dot_arg_1["a"], b=_dot_arg_1["b"]} end)
+y = function(z)return (function(_dot_arg_2)return {a=_dot_arg_2["a"]} end) end ]=])
 end
 
 -- DotFnExpr binds tighter than multiplication but looser than unary operators
@@ -213,8 +250,8 @@ e = [=[
 r = parse(s)
 if assert_eq(r, e) then
   assert_eq(format.tostring(parser.parse(s, filename)), [=[
-x = 1*(function(x)return x["abc"] end)
-y = function(z)return (function(x)return x["abc"] end) end ]=])
+x = 1*(function(_dot_arg_1)return _dot_arg_1["abc"] end)
+y = function(z)return (function(_dot_arg_2)return _dot_arg_2["abc"] end) end ]=])
 end
 
 -- leading-dot decimals are still numbers

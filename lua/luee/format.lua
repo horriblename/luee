@@ -4,8 +4,19 @@ This module impements a pretty printer to the AST
 ]]
 local pp = {}
 
-local block2str, stm2str, exp2str, var2str
-local explist2str, varlist2str, parlist2str, fieldlist2str
+---@class Ctx
+---@field id integer
+local Ctx = {}
+Ctx.__index = Ctx
+
+local function new_ctx()
+  return setmetatable({ id = 0 }, Ctx)
+end
+
+function Ctx:next_dot_arg()
+  self.id = self.id + 1
+  return "_dot_arg_" .. self.id
+end
 
 local function iscntrl(x)
   if (x >= 0 and x <= 31) or (x == 127) then return true end
@@ -125,21 +136,21 @@ local function op2str(op)
 end
 
 
-function var2str(var)
+function Ctx:var2str(var)
   local tag = var.tag
   local str
   if tag == "Id" then        -- `Id{ <string> }
     str = var[1]
   elseif tag == "Index" then -- `Index{ expr expr }
-    str = var[1].tag == "InterpStr" and "(" .. exp2str(var[1]) .. ")" or exp2str(var[1])
+    str = var[1].tag == "InterpStr" and "(" .. self:exp2str(var[1]) .. ")" or self:exp2str(var[1])
     str = str .. "["
-    str = str .. exp2str(var[2])
+    str = str .. self:exp2str(var[2])
     str = str .. "]"
   elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr expr expr* }
-    str = exp2str(var[2])
-    str = str .. "(" .. exp2str(var[1])
+    str = self:exp2str(var[2])
+    str = str .. "(" .. self:exp2str(var[1])
     for i = 3, #var do
-      str = str .. ", " .. exp2str(var[i])
+      str = str .. ", " .. self:exp2str(var[i])
     end
     str = str .. ")"
   elseif tag == "Commat" then -- `Commat{<char>}
@@ -150,15 +161,15 @@ function var2str(var)
   return str
 end
 
-function varlist2str(varlist)
+function Ctx:varlist2str(varlist)
   local l = {}
   for k, v in ipairs(varlist) do
-    l[k] = var2str(v)
+    l[k] = self:var2str(v)
   end
   return table.concat(l, ", ")
 end
 
-function parlist2str(parlist)
+function Ctx:parlist2str(parlist)
   local l = {}
   local len = #parlist
   local is_vararg = false
@@ -168,7 +179,7 @@ function parlist2str(parlist)
   end
   local i = 1
   while i <= len do
-    l[i] = var2str(parlist[i])
+    l[i] = self:var2str(parlist[i])
     i = i + 1
   end
   if is_vararg then
@@ -177,14 +188,14 @@ function parlist2str(parlist)
   return "(" .. table.concat(l, ", ") .. ")"
 end
 
-function fieldlist2str(fieldlist)
+function Ctx:fieldlist2str(fieldlist)
   local l = {}
   for k, v in ipairs(fieldlist) do
     local tag = v.tag
     if tag == "Pair" then -- `Pair{ expr expr }
-      l[k] = string.format("[%s]", exp2str(v[1])) .. " = " .. exp2str(v[2])
+      l[k] = string.format("[%s]", self:exp2str(v[1])) .. " = " .. self:exp2str(v[2])
     else                  -- expr
-      l[k] = exp2str(v)
+      l[k] = self:exp2str(v)
     end
   end
   if #l > 0 then
@@ -194,7 +205,7 @@ function fieldlist2str(fieldlist)
   end
 end
 
-local function methpipe2str(exp)
+function Ctx:methpipe2str(exp)
   local lhs = exp[2]
   local rhs = exp[3]
   if rhs.tag == "Call" then
@@ -210,7 +221,7 @@ local function methpipe2str(exp)
       call[i + 1] = exp[3][i]
     end
 
-    return exp2str(call)
+    return self:exp2str(call)
   elseif rhs.tag == "Id" then
     local call = {
       tag = "Invoke",
@@ -225,13 +236,13 @@ local function methpipe2str(exp)
       },
     }
 
-    return exp2str(call)
+    return self:exp2str(call)
   end
 
   error("TODO: x >: anyExpression")
 end
 
-local function assignexpr2str(exp)
+function Ctx:assignexpr2str(exp)
   local func = {
     tag = "Function",
     pos = exp.pos,
@@ -258,10 +269,10 @@ local function assignexpr2str(exp)
     end_pos = exp.end_pos,
     [1] = { tag = "Paren", func },
   }
-  return exp2str(call)
+  return self:exp2str(call)
 end
 
-local function pipe2str(exp)
+function Ctx:pipe2str(exp)
   local lhs = exp[2]
   local rhs = exp[3]
   if rhs.tag == "Call" then
@@ -277,7 +288,7 @@ local function pipe2str(exp)
       call[i + 1] = exp[3][i]
     end
 
-    return exp2str(call)
+    return self:exp2str(call)
   elseif rhs.tag == "Invoke" then
     local call = {
       tag = "Invoke",
@@ -292,15 +303,15 @@ local function pipe2str(exp)
       call[i + 1] = exp[3][i]
     end
 
-    return exp2str(call)
+    return self:exp2str(call)
   end
 
   local call = {
     tag = "Call",
     pos = exp.pos,
     end_pos = exp.end_pos,
-    -- DotFn already formats as a parenthesized function value.
-    [1] = rhs.tag == "DotFn" and rhs or {
+    -- DotFn/DotPick already format as parenthesized function values.
+    [1] = (rhs.tag == "DotFn" or rhs.tag == "DotPick") and rhs or {
       tag = "Paren",
       pos = exp[3].pos,
       end_pos = exp[3].end_pos,
@@ -308,11 +319,11 @@ local function pipe2str(exp)
     },
     [2] = exp[2],
   }
-  local ret = exp2str(call)
+  local ret = self:exp2str(call)
   return ret
 end
 
-function exp2str(exp)
+function Ctx:exp2str(exp)
   local tag = exp.tag
   local str
   if tag == "Nil" then
@@ -328,67 +339,75 @@ function exp2str(exp)
   elseif tag == "InterpStr" then -- `InterpStr{ ( `String | expr )* }
     local parts = {}
     for _, v in ipairs(exp) do
-      parts[#parts + 1] = v.literal and exp2str(v) or "tostring(" .. exp2str(v) .. ")"
+      parts[#parts + 1] = v.literal and self:exp2str(v) or "tostring(" .. self:exp2str(v) .. ")"
     end
     str = #parts > 0 and table.concat(parts, " .. ") or '""'
   elseif tag == "Function" then -- `Function{ { `Id{ <string> }* `Dots? } block }
     str = "function"
-    str = str .. parlist2str(exp[1])
+    str = str .. self:parlist2str(exp[1])
     str = str .. "\n"
-    str = str .. block2str(exp[2])
+    str = str .. self:block2str(exp[2])
     str = str .. " end "
   elseif tag == "Fn" then
     str = "function"
-    str = str .. parlist2str(exp[1])
+    str = str .. self:parlist2str(exp[1])
     str = str .. "return "
-    str = str .. exp2str(exp[2])
+    str = str .. self:exp2str(exp[2])
     str = str .. " end "
   elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
-    str = "(function(x)return x[" .. exp2str(exp[1]) .. "] end)"
+    local arg = self:next_dot_arg()
+    str = "(function(" .. arg .. ")return " .. arg .. "[" .. self:exp2str(exp[1]) .. "] end)"
+  elseif tag == "DotPick" then -- `DotPick{ `String{ <string> }* }
+    local arg = self:next_dot_arg()
+    local fields = {}
+    for _, k in ipairs(exp) do
+      fields[#fields + 1] = k[1] .. "=" .. arg .. "[" .. self:exp2str(k) .. "]"
+    end
+    str = "(function(" .. arg .. ")return {" .. table.concat(fields, ", ") .. "} end)"
   elseif tag == "Table" then -- `Table{ ( `Pair{ expr expr } | expr )* }
-    str = fieldlist2str(exp)
+    str = self:fieldlist2str(exp)
   elseif tag == "Op" then    -- `Op{ opid expr expr? }
     if exp[1] == "pipe" then
-      return pipe2str(exp)
+      return self:pipe2str(exp)
     elseif exp[1] == "methpipe" then
-      return methpipe2str(exp)
+      return self:methpipe2str(exp)
     elseif exp[1] == "assign" then
-      return assignexpr2str(exp)
+      return self:assignexpr2str(exp)
     end
     if exp[3] ~= nil then
-      str = exp2str(exp[2])
+      str = self:exp2str(exp[2])
       str = str .. op2str(exp[1])
-      str = str .. exp2str(exp[3])
+      str = str .. self:exp2str(exp[3])
     else
-      str = op2str(exp[1]) .. exp2str(exp[2])
+      str = op2str(exp[1]) .. self:exp2str(exp[2])
     end
   elseif tag == "Paren" then -- `Paren{ expr }
-    str = "( " .. exp2str(exp[1]) .. " )"
+    str = "( " .. self:exp2str(exp[1]) .. " )"
   elseif tag == "Call" then  -- `Call{ expr expr* }
-    str = exp[1].tag == "InterpStr" and "(" .. exp2str(exp[1]) .. ")" or exp2str(exp[1])
+    str = exp[1].tag == "InterpStr" and "(" .. self:exp2str(exp[1]) .. ")" or self:exp2str(exp[1])
     str = str .. "("
     if exp[2] then
-      str = str .. exp2str(exp[2])
+      str = str .. self:exp2str(exp[2])
       for i = 3, #exp do
-        str = str .. ", " .. exp2str(exp[i])
+        str = str .. ", " .. self:exp2str(exp[i])
       end
     end
     str = str .. ")"
   elseif tag == "Invoke" then -- `Invoke{ expr `String{ <string> } expr* }
-    str = (exp[1].tag == "InterpStr" and "(" .. exp2str(exp[1]) .. ")" or exp2str(exp[1])) .. ":"
+    str = (exp[1].tag == "InterpStr" and "(" .. self:exp2str(exp[1]) .. ")" or self:exp2str(exp[1])) .. ":"
     str = str .. exp[2][1]    -- for some reason this is a `String
     str = str .. "("
     if exp[3] then
-      str = str .. exp2str(exp[3])
+      str = str .. self:exp2str(exp[3])
       for i = 4, #exp do
-        str = str .. ", " .. exp2str(exp[i])
+        str = str .. ", " .. self:exp2str(exp[i])
       end
     end
     str = str .. ")"
   elseif tag == "Id" or        -- `Id{ <string> }
       tag == "Index" or        -- `Index{ expr expr }
       tag == "ArrowIndex" then -- `ArrowIndex{ expr expr expr* }
-    str = var2str(exp)
+    str = self:var2str(exp)
   elseif tag == "Commat" then  -- `Commat{<char>}
     str = "reg[" .. string2str(exp[1]) .. "]"
   else
@@ -397,10 +416,10 @@ function exp2str(exp)
   return str
 end
 
-function explist2str(explist)
+function Ctx:explist2str(explist)
   local l = {}
   for k, v in ipairs(explist) do
-    l[k] = exp2str(v)
+    l[k] = self:exp2str(v)
   end
   if #l > 0 then
     return table.concat(l, ", ")
@@ -411,104 +430,104 @@ end
 
 ---@param stm Stmt
 ---@return string
-function stm2str(stm)
+function Ctx:stm2str(stm)
   local tag = stm.tag
   local str = ''      --TODO: make nil
   if tag == "Do" then -- `Do{ stat* }
     local l = {}
     for k, v in ipairs(stm) do
-      l[k] = stm2str(v)
+      l[k] = self:stm2str(v)
     end
     str = "do\n" .. table.concat(l, "\n\t") .. "end\n"
   elseif tag == "Set" then -- `Set{ {lhs+} {expr+} }
-    str = varlist2str(stm[1]) .. " = "
-    str = str .. explist2str(stm[2])
+    str = self:varlist2str(stm[1]) .. " = "
+    str = str .. self:explist2str(stm[2])
   elseif tag == "While" then -- `While{ expr block }
     str = "while "
-    str = str .. exp2str(stm[1]) .. " do\n"
-    str = str .. block2str(stm[2])
+    str = str .. self:exp2str(stm[1]) .. " do\n"
+    str = str .. self:block2str(stm[2])
     str = str .. "end\n"
   elseif tag == "Repeat" then -- `Repeat{ block expr }
     str = str .. "repeat\n"
-    str = str .. block2str(stm[1]) .. "\n"
-    str = str .. "until " .. exp2str(stm[2])
+    str = str .. self:block2str(stm[1]) .. "\n"
+    str = str .. "until " .. self:exp2str(stm[2])
   elseif tag == "If" then -- `If{ (expr block)+ block? }
     str = "if "
     local len = #stm
     if len % 2 == 0 then
       local l = {}
       for i = 1, len - 2, 2 do
-        str = str .. exp2str(stm[i]) .. ", " .. block2str(stm[i + 1]) .. "\n"
+        str = str .. self:exp2str(stm[i]) .. ", " .. self:block2str(stm[i + 1]) .. "\n"
       end
-      str = str .. exp2str(stm[len - 1]) .. ", " .. block2str(stm[len])
+      str = str .. self:exp2str(stm[len - 1]) .. ", " .. self:block2str(stm[len])
     else
       local l = {}
       for i = 1, len - 3, 2 do
-        str = str .. exp2str(stm[i]) .. ", " .. block2str(stm[i + 1]) .. ", "
+        str = str .. self:exp2str(stm[i]) .. ", " .. self:block2str(stm[i + 1]) .. ", "
       end
-      str = str .. exp2str(stm[len - 2]) .. ", " .. block2str(stm[len - 1]) .. ", "
-      str = str .. block2str(stm[len])
+      str = str .. self:exp2str(stm[len - 2]) .. ", " .. self:block2str(stm[len - 1]) .. ", "
+      str = str .. self:block2str(stm[len])
     end
     str = str .. "end\n"
   elseif tag == "Fornum" then -- `Fornum{ ident expr expr expr? block }
     str = "for "
-    str = str .. var2str(stm[1])
+    str = str .. self:var2str(stm[1])
     str = str .. " = "
-    str = str .. exp2str(stm[2]) .. ", "
-    str = str .. exp2str(stm[3])
+    str = str .. self:exp2str(stm[2]) .. ", "
+    str = str .. self:exp2str(stm[3])
     if stm[5] then -- optional step
-      str = str .. "," .. exp2str(stm[4])
+      str = str .. "," .. self:exp2str(stm[4])
     end
     str = str .. "\n"
-    str = str .. block2str(stm[4])
+    str = str .. self:block2str(stm[4])
     str = str .. "end\n"
   elseif tag == "Forin" then -- `Forin{ {ident+} {expr+} block }
     str = "for "
-    str = str .. varlist2str(stm[1])
+    str = str .. self:varlist2str(stm[1])
     str = str .. " in "
-    str = str .. explist2str(stm[2]) .. "\n"
-    str = str .. block2str(stm[3])
+    str = str .. self:explist2str(stm[2]) .. "\n"
+    str = str .. self:block2str(stm[3])
     str = str .. "\nend\n"
   elseif tag == "Local" then -- `Local{ {ident+} {expr+}? }
     str = "local "
-    str = str .. varlist2str(stm[1])
+    str = str .. self:varlist2str(stm[1])
     if #stm[2] > 0 then
       str = str .. " = "
-      str = str .. explist2str(stm[2])
+      str = str .. self:explist2str(stm[2])
     end
   elseif tag == "Localrec" then -- `Localrec{ ident expr }
     str = "local function "
-    str = str .. var2str(stm[1][1])
+    str = str .. self:var2str(stm[1][1])
     local func = stm[2][1]
-    str = str .. parlist2str(func[1])
+    str = str .. self:parlist2str(func[1])
     str = str .. "\n"
-    str = str .. block2str(func[2])
+    str = str .. self:block2str(func[2])
     str = str .. "end\n"
   elseif tag == "Goto" then   -- `Goto{ <string> }
     str = "goto " .. name2str(stm[1]) .. "\n"
   elseif tag == "Label" then  -- `Label{ <string> }
     str = name2str(stm[1]) .. ":\n"
   elseif tag == "Return" then -- `Return{ <expr>* }
-    str = "return " .. explist2str(stm) .. "\n"
+    str = "return " .. self:explist2str(stm) .. "\n"
   elseif tag == "Break" then
     str = "break\n"
   elseif tag == "Call" then -- `Call{ expr expr* }
-    str = exp2str(stm[1]) .. "("
+    str = self:exp2str(stm[1]) .. "("
     if stm[2] then
-      str = str .. exp2str(stm[2])
+      str = str .. self:exp2str(stm[2])
       for i = 3, #stm do
-        str = str .. ", " .. exp2str(stm[i])
+        str = str .. ", " .. self:exp2str(stm[i])
       end
     end
     str = str .. ")\n"
   elseif tag == "Invoke" then -- `Invoke{ expr `String{ <string> } expr* }
-    str = exp2str(stm[1]) .. ":"
+    str = self:exp2str(stm[1]) .. ":"
 
     str = str .. stm[2][1] .. "(" --for some reason this is a `String
     if stm[3] then
-      str = str .. exp2str(stm[3])
+      str = str .. self:exp2str(stm[3])
       for i = 4, #stm do
-        str = str .. ", " .. exp2str(stm[i])
+        str = str .. ", " .. self:exp2str(stm[i])
       end
     end
     str = str .. ")"
@@ -518,17 +537,17 @@ function stm2str(stm)
   return str
 end
 
-function block2str(block)
+function Ctx:block2str(block)
   local l = {}
   for k, v in ipairs(block) do
-    l[k] = stm2str(v)
+    l[k] = self:stm2str(v)
   end
   return table.concat(l, "\n")
 end
 
 function pp.tostring(t)
   assert(type(t) == "table")
-  return block2str(t)
+  return new_ctx():block2str(t)
 end
 
 function pp.print(t)
@@ -555,112 +574,116 @@ end
 ---@class visitor
 ---@field on_stm fun(Stm): any
 ---@field on_exp fun(Expr): any
-local visit_block, visit_stm, visit_exp
+
+---@param exp Expr
+---@param visitor visitor
+---@return any
+function Ctx:visit_exp(exp, visitor) end
 
 ---@param stm Stmt
 ---@param visitor visitor
 ---@return any
-function visit_stm(stm, visitor)
+function Ctx:visit_stm(stm, visitor)
   visitor.on_stm(stm)
   local tag = stm.tag
   local str = ''
   if tag == "Do" then -- `Do{ stat* }
     local l = {}
     for k, v in ipairs(stm) do
-      l[k] = visit_stm(v)
+      l[k] = self:visit_stm(v, visitor)
     end
   elseif tag == "Set" then -- `Set{ {lhs+} {expr+} }
-    -- str = varlist2str(stm[1]) .. " = "
+    -- str = self:varlist2str(stm[1]) .. " = "
     for _, exp in ipairs(stm[2]) do
-      visit_exp(stm, visitor)
+      self:visit_exp(exp, visitor)
     end
-    str = str .. explist2str(stm[2])
+    str = str .. self:explist2str(stm[2])
   elseif tag == "While" then -- `While{ expr block }
     str = "while "
-    str = str .. exp2str(stm[1]) .. " do\n"
-    str = str .. block2str(stm[2])
+    str = str .. self:exp2str(stm[1]) .. " do\n"
+    str = str .. self:block2str(stm[2])
     str = str .. "end\n"
   elseif tag == "Repeat" then -- `Repeat{ block expr }
     str = str .. "repeat\n"
-    str = str .. block2str(stm[1]) .. "\n"
-    str = str .. "until " .. exp2str(stm[2])
+    str = str .. self:block2str(stm[1]) .. "\n"
+    str = str .. "until " .. self:exp2str(stm[2])
   elseif tag == "If" then -- `If{ (expr block)+ block? }
     str = "if "
     local len = #stm
     if len % 2 == 0 then
       local l = {}
       for i = 1, len - 2, 2 do
-        str = str .. exp2str(stm[i]) .. ", " .. block2str(stm[i + 1]) .. "\n"
+        str = str .. self:exp2str(stm[i]) .. ", " .. self:block2str(stm[i + 1]) .. "\n"
       end
-      str = str .. exp2str(stm[len - 1]) .. ", " .. block2str(stm[len])
+      str = str .. self:exp2str(stm[len - 1]) .. ", " .. self:block2str(stm[len])
     else
       local l = {}
       for i = 1, len - 3, 2 do
-        str = str .. exp2str(stm[i]) .. ", " .. block2str(stm[i + 1]) .. ", "
+        str = str .. self:exp2str(stm[i]) .. ", " .. self:block2str(stm[i + 1]) .. ", "
       end
-      str = str .. exp2str(stm[len - 2]) .. ", " .. block2str(stm[len - 1]) .. ", "
-      str = str .. block2str(stm[len])
+      str = str .. self:exp2str(stm[len - 2]) .. ", " .. self:block2str(stm[len - 1]) .. ", "
+      str = str .. self:block2str(stm[len])
     end
     str = str .. "end\n"
   elseif tag == "Fornum" then -- `Fornum{ ident expr expr expr? block }
     str = "for "
-    str = str .. var2str(stm[1])
+    str = str .. self:var2str(stm[1])
     str = str .. " = "
-    str = str .. exp2str(stm[2]) .. ", "
-    str = str .. exp2str(stm[3])
+    str = str .. self:exp2str(stm[2]) .. ", "
+    str = str .. self:exp2str(stm[3])
     if stm[5] then -- optional step
-      str = str .. "," .. exp2str(stm[4])
+      str = str .. "," .. self:exp2str(stm[4])
     end
     str = str .. "\n"
-    str = str .. block2str(stm[4])
+    str = str .. self:block2str(stm[4])
     str = str .. "end\n"
   elseif tag == "Forin" then -- `Forin{ {ident+} {expr+} block }
     str = "for "
-    str = str .. varlist2str(stm[1])
+    str = str .. self:varlist2str(stm[1])
     str = str .. " in "
-    str = str .. explist2str(stm[2]) .. "\n"
-    str = str .. block2str(stm[3])
+    str = str .. self:explist2str(stm[2]) .. "\n"
+    str = str .. self:block2str(stm[3])
     str = str .. "\nend\n"
   elseif tag == "Local" then -- `Local{ {ident+} {expr+}? }
     str = "local "
-    str = str .. varlist2str(stm[1])
+    str = str .. self:varlist2str(stm[1])
     if #stm[2] > 0 then
       str = str .. " = "
-      str = str .. explist2str(stm[2])
+      str = str .. self:explist2str(stm[2])
     end
   elseif tag == "Localrec" then -- `Localrec{ ident expr }
     str = "local function "
-    str = str .. var2str(stm[1][1])
+    str = str .. self:var2str(stm[1][1])
     local func = stm[2][1]
-    str = str .. parlist2str(func[1])
+    str = str .. self:parlist2str(func[1])
     str = str .. "\n"
-    str = str .. block2str(func[2])
+    str = str .. self:block2str(func[2])
     str = str .. "end\n"
   elseif tag == "Goto" then   -- `Goto{ <string> }
     str = "goto " .. name2str(stm[1]) .. "\n"
   elseif tag == "Label" then  -- `Label{ <string> }
     str = name2str(stm[1]) .. ":\n"
   elseif tag == "Return" then -- `Return{ <expr>* }
-    str = "return " .. explist2str(stm) .. "\n"
+    str = "return " .. self:explist2str(stm) .. "\n"
   elseif tag == "Break" then
     str = "break\n"
   elseif tag == "Call" then -- `Call{ expr expr* }
-    str = exp2str(stm[1]) .. "("
+    str = self:exp2str(stm[1]) .. "("
     if stm[2] then
-      str = str .. exp2str(stm[2])
+      str = str .. self:exp2str(stm[2])
       for i = 3, #stm do
-        str = str .. ", " .. exp2str(stm[i])
+        str = str .. ", " .. self:exp2str(stm[i])
       end
     end
     str = str .. ")\n"
   elseif tag == "Invoke" then -- `Invoke{ expr `String{ <string> } expr* }
-    str = exp2str(stm[1]) .. ":"
+    str = self:exp2str(stm[1]) .. ":"
 
     str = str .. stm[2][1] .. "(" --for some reason this is a `String
     if stm[3] then
-      str = str .. exp2str(stm[3])
+      str = str .. self:exp2str(stm[3])
       for i = 4, #stm do
-        str = str .. ", " .. exp2str(stm[i])
+        str = str .. ", " .. self:exp2str(stm[i])
       end
     end
     str = str .. ")"
@@ -670,18 +693,9 @@ function visit_stm(stm, visitor)
   return str
 end
 
-local diff_block, diff_stm, diff_exp
-
----@param block Block
----@return table
-function diff_block(block)
-  for _, s in ipairs(block) do
-  end
-end
-
 ---@param exp Expr
 ---@param diffs diff[]
-function diff_exp(exp, diffs)
+function Ctx:diff_exp(exp, diffs)
   local tag = exp.tag
   if tag == "Fn" then
     ---@cast exp FnExpr
@@ -713,46 +727,47 @@ function diff_exp(exp, diffs)
       text = "; "
     }
   elseif tag == "Paren" then -- `Paren{ expr }
-    str = "( " .. exp2str(exp[1]) .. " )"
+    str = "( " .. self:exp2str(exp[1]) .. " )"
   elseif tag == "Call" then  -- `Call{ expr expr* }
-    str = exp2str(exp[1])
+    str = self:exp2str(exp[1])
     str = str .. "("
     if exp[2] then
-      str = str .. exp2str(exp[2])
+      str = str .. self:exp2str(exp[2])
       for i = 3, #exp do
-        str = str .. ", " .. exp2str(exp[i])
+        str = str .. ", " .. self:exp2str(exp[i])
       end
     end
     str = str .. ")"
   elseif tag == "Invoke" then -- `Invoke{ expr `String{ <string> } expr* }
-    str = exp2str(exp[1]) .. ":"
+    str = self:exp2str(exp[1]) .. ":"
     str = str .. exp[2][1]    -- for some reason this is a `String
     str = str .. "("
     if exp[3] then
-      str = str .. exp2str(exp[3])
+      str = str .. self:exp2str(exp[3])
       for i = 4, #exp do
-        str = str .. ", " .. exp2str(exp[i])
+        str = str .. ", " .. self:exp2str(exp[i])
       end
     end
     str = str .. ")"
   elseif tag == "Id" or   -- `Id{ <string> }
       tag == "Index" then -- `Index{ expr expr }
-    str = var2str(exp)
+    str = self:var2str(exp)
   else
     error("expecting an expression, but got a " .. tag)
   end
   return str
 end
 
-function diff_stm(stm, diffs) end
+function Ctx:diff_stm(stm, diffs) end
 
 ---@param stm Stmt
 ---@return diff[]
 function pp.diff_stm(stm)
+  local ctx = new_ctx()
   local visitor = { diffs = {} }
-  visitor.on_exp = function(e) diff_exp(e, visitor.diffs) end
-  visitor.on_stm = function(e) diff_stm(e, visitor.diffs) end
-  visit_stm(stm, visitor)
+  visitor.on_exp = function(e) ctx:diff_exp(e, visitor.diffs) end
+  visitor.on_stm = function(e) ctx:diff_stm(e, visitor.diffs) end
+  ctx:visit_stm(stm, visitor)
   return visitor.diffs
 end
 

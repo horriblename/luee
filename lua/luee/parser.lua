@@ -30,6 +30,7 @@ expr:
   | `String{ <string> }
   | `InterpStr{ ( `String | expr )* }   -- string chunks and interpolated exprs
   | `DotFn{ `String{ <string> } }        -- .abc -> function(x) return x.abc end
+  | `DotPick{ `String{ <string> }* }     -- .{x,y} -> function(x) return {x=x.x, y=x.y} end
   | `Function{ { `Id{ <string> }* `Dots? } block }
   | `Table{ ( `Pair{ expr expr } | expr )* }
   | `Op{ opid expr expr? }
@@ -149,6 +150,7 @@ local labels = {
   ["ErrCParenArgs"] = "expected ')' to close the argument list",
 
   ["ErrCBraceTable"] = "expected '}' to close the table constructor",
+  ["ErrCBracePick"] = "expected '}' to close the field pick",
   ["ErrEqField"] = "expected '=' after the table key",
   ["ErrExprField"] = "expected an expression after '='",
   ["ErrExprFKey"] = "expected an expression after '[' for the table key",
@@ -318,6 +320,11 @@ local function makeDotFn(start, key)
   return { tag = "DotFn", pos = start, end_pos = key.end_pos, [1] = key }
 end
 
+-- .{x,y} -> function(x) return {x=x.x, y=x.y} end
+local function makeDotPick(start, keys, end_pos)
+  return { tag = "DotPick", pos = start, end_pos = end_pos - 1, unpack(keys) }
+end
+
 -- {x.y.z = v} -> {x = {y = {z = v}}}
 local function makeDottedField(keys, value)
   for i = #keys, 2, -1 do
@@ -425,7 +432,10 @@ local G = {
   AddExpr      = chainOp(V "MulExpr", V "AddOp", "AddExpr"),
   MulExpr      = chainOp(V "DotFnExpr", V "MulOp", "MulExpr"),
   -- DotFnExpr binds tighter than multiplication but looser than unary operators.
-  DotFnExpr    = Cp() * sym("." * -P ".") * V "StrId" / makeDotFn
+  DotFnExpr    = Cp() * sym("." * -P ".") * sym("{")
+      * Ct(expect(V "StrId", "NameIndex") * (sym(",") * expect(V "StrId", "NameIndex")) ^ 0)
+      * expect(sym("}"), "CBracePick") * Cp() / makeDotPick
+      + Cp() * sym("." * -P ".") * V "StrId" / makeDotFn
       + V "UnaryExpr",
   UnaryExpr    = V "UnaryOp" * expect(V "UnaryExpr", "UnaryExpr") / unaryOp
       + V "PowExpr",

@@ -342,6 +342,8 @@ function traverse_exp(env, exp)
     return traverse_fn(env, exp)
   elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
     return true
+  elseif tag == "DotPick" then -- `DotPick{ `String{ <string> }* }
+    return true
   elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr expr }
     return traverse_var(env, exp)
   elseif tag == "Commat" then

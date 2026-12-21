@@ -342,7 +342,11 @@ function traverse_exp(env, exp)
     return traverse_fn(env, exp)
   elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
     return true
-  elseif tag == "DotPick" then -- `DotPick{ `String{ <string> }* }
+  elseif tag == "DotPick" then -- `DotPick{ expr* }
+    for _, key in ipairs(exp) do
+      local status, msg = traverse_exp(env, key)
+      if not status then return status, msg end
+    end
     return true
   elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr expr }
     return traverse_var(env, exp)

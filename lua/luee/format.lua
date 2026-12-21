@@ -6,16 +6,22 @@ local pp = {}
 
 ---@class Ctx
 ---@field id integer
+---@field key_id integer
 local Ctx = {}
 Ctx.__index = Ctx
 
 local function new_ctx()
-  return setmetatable({ id = 0 }, Ctx)
+  return setmetatable({ id = 0, key_id = 0 }, Ctx)
 end
 
 function Ctx:next_dot_arg()
   self.id = self.id + 1
   return "_dot_arg_" .. self.id
+end
+
+function Ctx:next_dot_key()
+  self.key_id = self.key_id + 1
+  return "_dot_key_" .. self.key_id
 end
 
 local function iscntrl(x)
@@ -63,6 +69,21 @@ end
 local function name2str(name)
   -- do we need escape? for e.g. {["for"] = 1}
   return name
+end
+
+local lua_keywords = {
+  ["and"] = true, ["break"] = true, ["do"] = true, ["else"] = true,
+  ["elseif"] = true, ["end"] = true, ["false"] = true, ["for"] = true,
+  ["function"] = true, ["goto"] = true, ["if"] = true, ["in"] = true,
+  ["local"] = true, ["nil"] = true, ["not"] = true, ["or"] = true,
+  ["repeat"] = true, ["return"] = true, ["then"] = true, ["true"] = true,
+  ["until"] = true, ["while"] = true,
+}
+
+local function is_lua_name(name)
+  return type(name) == "string"
+      and name:match("^[%a_][%w_]*$") ~= nil
+      and not lua_keywords[name]
 end
 
 local function boolean2str(b)
@@ -357,13 +378,24 @@ function Ctx:exp2str(exp)
   elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
     local arg = self:next_dot_arg()
     str = "(function(" .. arg .. ")return " .. arg .. "[" .. self:exp2str(exp[1]) .. "] end)"
-  elseif tag == "DotPick" then -- `DotPick{ `String{ <string> }* }
+  elseif tag == "DotPick" then -- `DotPick{ expr* }
     local arg = self:next_dot_arg()
+    local locals = {}
     local fields = {}
     for _, k in ipairs(exp) do
-      fields[#fields + 1] = k[1] .. "=" .. arg .. "[" .. self:exp2str(k) .. "]"
+      local kstr = self:exp2str(k)
+      if k.tag == "String" and is_lua_name(k[1]) then
+        fields[#fields + 1] = k[1] .. "=" .. arg .. "[" .. kstr .. "]"
+      elseif k.tag == "String" or k.tag == "Number" then
+        fields[#fields + 1] = "[" .. kstr .. "]=" .. arg .. "[" .. kstr .. "]"
+      else
+        local key = self:next_dot_key()
+        locals[#locals + 1] = "local " .. key .. "=" .. kstr
+        fields[#fields + 1] = "[" .. key .. "]=" .. arg .. "[" .. key .. "]"
+      end
     end
-    str = "(function(" .. arg .. ")return {" .. table.concat(fields, ", ") .. "} end)"
+    local prefix = #locals > 0 and table.concat(locals, ";") .. ";" or ""
+    str = "(function(" .. arg .. ")" .. prefix .. "return {" .. table.concat(fields, ", ") .. "} end)"
   elseif tag == "Table" then -- `Table{ ( `Pair{ expr expr } | expr )* }
     str = self:fieldlist2str(exp)
   elseif tag == "Op" then    -- `Op{ opid expr expr? }

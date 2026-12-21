@@ -162,7 +162,7 @@ function exp2str(exp)
     str = str .. " }"
   elseif tag == "DotFn" then -- `DotFn{ `String{ <string> } }
     str = str .. "{ " .. exp2str(exp[1]) .. " }"
-  elseif tag == "DotPick" then -- `DotPick{ `String{ <string> }* }
+  elseif tag == "DotPick" then -- `DotPick{ expr* }
     local l = {}
     for i, v in ipairs(exp) do l[i] = exp2str(v) end
     str = str .. "{ " .. table.concat(l, ", ") .. " }"

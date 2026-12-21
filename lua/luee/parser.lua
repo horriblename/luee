@@ -30,7 +30,7 @@ expr:
   | `String{ <string> }
   | `InterpStr{ ( `String | expr )* }   -- string chunks and interpolated exprs
   | `DotFn{ `String{ <string> } }        -- .abc -> function(x) return x.abc end
-  | `DotPick{ `String{ <string> }* }     -- .{x,y} -> function(x) return {x=x.x, y=x.y} end
+  | `DotPick{ expr* }                    -- .{x,y} -> function(x) return {x=x.x, y=x.y} end
   | `Function{ { `Id{ <string> }* `Dots? } block }
   | `Table{ ( `Pair{ expr expr } | expr )* }
   | `Op{ opid expr expr? }
@@ -151,6 +151,9 @@ local labels = {
 
   ["ErrCBraceTable"] = "expected '}' to close the table constructor",
   ["ErrCBracePick"] = "expected '}' to close the field pick",
+  ["ErrPickField"] = "expected a field name, literal, or bracketed expression in '.{...}'",
+  ["ErrPickFieldAfterComma"] = "expected a field name, literal, or bracketed expression after ',' in '.{...}'",
+  ["ErrCBracketPick"] = "expected ']' to close the pick expression",
   ["ErrEqField"] = "expected '=' after the table key",
   ["ErrExprField"] = "expected an expression after '='",
   ["ErrExprFKey"] = "expected an expression after '[' for the table key",
@@ -321,6 +324,7 @@ local function makeDotFn(start, key)
 end
 
 -- .{x,y} -> function(x) return {x=x.x, y=x.y} end
+-- keys are expressions: Id-like strings, numbers, strings, interp strings, or [expr]
 local function makeDotPick(start, keys, end_pos)
   return { tag = "DotPick", pos = start, end_pos = end_pos - 1, unpack(keys) }
 end
@@ -433,10 +437,16 @@ local G = {
   MulExpr      = chainOp(V "DotFnExpr", V "MulOp", "MulExpr"),
   -- DotFnExpr binds tighter than multiplication but looser than unary operators.
   DotFnExpr    = Cp() * sym("." * -P ".") * sym("{")
-      * Ct(expect(V "StrId", "NameIndex") * (sym(",") * expect(V "StrId", "NameIndex")) ^ 0)
+      * Ct(expect(V "PickField", "PickField")
+          * Cg(expectClosing(sym(","), V "PickField", "PickFieldAfterComma")) ^ 0)
       * expect(sym("}"), "CBracePick") * Cp() / makeDotPick
       + Cp() * sym("." * -P ".") * V "StrId" / makeDotFn
       + V "UnaryExpr",
+  PickField    = V "StrId"
+      + tagC("Number", V "Number")
+      + tagC("String", V "String")
+      + V "InterpStr"
+      + sym("[") * expectClosing(expect(V "Expr", "ExprIndex"), sym("]"), "CBracketPick"),
   UnaryExpr    = V "UnaryOp" * expect(V "UnaryExpr", "UnaryExpr") / unaryOp
       + V "PowExpr",
   PowExpr      = V "SimpleExpr" * (V "PowOp" * expect(V "UnaryExpr", "PowExpr")) ^ -1 / binaryOp,

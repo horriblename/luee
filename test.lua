@@ -243,7 +243,7 @@ s = [=[
 f = .{1, 'str-11', `key {x}`, [lua_var], other_key}
 ]=]
 e = [=[
-{ `Set{ { `Id "f" }, { `DotPick{ `Number "1", `String "str-11", `InterpStr{ `String "key ", `Id "x" }, `Id "lua_var", `String "other_key" } } } }
+{ `Set{ { `Id "f" }, { `DotPick{ `Number "1", `String "str-11", `InterpStr{ `String "key ", `InterpExpr{ `Id "x" } }, `Id "lua_var", `String "other_key" } } } }
 ]=]
 
 r = parse(s)
@@ -670,7 +670,7 @@ s = [=[
 t = `abc {x}`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `String "abc ", `Id "x" } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "abc ", `InterpExpr{ `Id "x" } } } } }
 ]=]
 
 r = parse(s)
@@ -683,7 +683,7 @@ s = [=[
 t = `a {x} b {y+1}`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `String "a ", `Id "x", `String " b ", `Op{ "add", `Id "y", `Number "1" } } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "a ", `InterpExpr{ `Id "x" }, `String " b ", `InterpExpr{ `Op{ "add", `Id "y", `Number "1" } } } } } }
 ]=]
 
 r = parse(s)
@@ -697,7 +697,7 @@ s = [=[
 t = `{{x}} and {x}`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `String "{x} and ", `Id "x" } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "{x} and ", `InterpExpr{ `Id "x" } } } } }
 ]=]
 
 r = parse(s)
@@ -711,7 +711,7 @@ s = [=[
 t = `{ {x = 1} }`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `Table{ `Pair{ `String "x", `Number "1" } } } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ `Table{ `Pair{ `String "x", `Number "1" } } } } } } }
 ]=]
 
 r = parse(s)
@@ -725,7 +725,7 @@ s = [=[
 t = `nested {`in {x}`}`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `String "nested ", `InterpStr{ `String "in ", `Id "x" } } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "nested ", `InterpExpr{ `InterpStr{ `String "in ", `InterpExpr{ `Id "x" } } } } } } }
 ]=]
 
 r = parse(s)
@@ -739,7 +739,7 @@ s = [=[
 t = `hi {x}`:sub(1)
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `Invoke{ `InterpStr{ `String "hi ", `Id "x" }, `String "sub", `Number "1" } } } }
+{ `Set{ { `Id "t" }, { `Invoke{ `InterpStr{ `String "hi ", `InterpExpr{ `Id "x" } }, `String "sub", `Number "1" } } } }
 ]=]
 
 r = parse(s)
@@ -753,13 +753,111 @@ s = [=[
 t = `{"hi"} {x}`
 ]=]
 e = [=[
-{ `Set{ { `Id "t" }, { `InterpStr{ `String "hi", `String " ", `Id "x" } } } }
+{ `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ `String "hi" }, `String " ", `InterpExpr{ `Id "x" } } } } }
 ]=]
 
 r = parse(s)
 if assert_eq(r, e) then
   assert_eq(format.tostring(parser.parse(s, filename)),
     [=[t = tostring("hi") .. " " .. tostring(x)]=])
+end
+
+-- format modifiers in interpolated strings use string.format
+s = [=[
+t = `0x{value:%x}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "0x", `InterpExpr{ fmt="%x", `Id "value" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "0x" .. string.format("%x", value)]=])
+end
+
+-- format modifiers can include literal braces
+s = [=[
+t = `{value:%q}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ fmt="%q", `Id "value" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = string.format("%q", value)]=])
+end
+
+-- method calls in interpolations
+s = [=[
+t = `hi {x:foo()}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "hi ", `InterpExpr{ `Invoke{ `Id "x", `String "foo" } } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "hi " .. tostring(x:foo())]=])
+end
+
+-- method calls with format modifiers in interpolations
+s = [=[
+t = `hi {x:foo():%d}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "hi ", `InterpExpr{ fmt="%d", `Invoke{ `Id "x", `String "foo" } } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "hi " .. string.format("%d", x:foo())]=])
+end
+
+-- debug interpolations: `{=expr}` renders "expr = <value>"
+s = [=[
+t = `ok. {=x}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "ok. ", `InterpExpr{ debug, `Id "x" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "ok. " .. "x = " .. tostring(x)]=])
+end
+
+-- debug interpolations can use format modifiers
+s = [=[
+t = `ok. {=x:%d}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `String "ok. ", `InterpExpr{ debug, fmt="%d", `Id "x" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "ok. " .. "x = " .. string.format("%d", x)]=])
+end
+
+-- debug interpolations work for arbitrary expressions
+s = [=[
+t = `{=x:foo():%d}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ debug, fmt="%d", `Invoke{ `Id "x", `String "foo" } } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)),
+    [=[t = "x:foo() = " .. string.format("%d", x:foo())]=])
 end
 
 -- empty interpolated strings

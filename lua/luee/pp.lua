@@ -145,10 +145,17 @@ function exp2str(exp)
     str = str .. " " .. number2str(exp[1])
   elseif tag == "String" then   -- `String{ <string> }
     str = str .. " " .. string2str(exp[1])
-  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | expr )* }
+  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | `InterpExpr )* }
     local l = {}
     for i, v in ipairs(exp) do l[i] = exp2str(v) end
     str = str .. "{ " .. table.concat(l, ", ") .. " }"
+  elseif tag == "InterpExpr" then -- `InterpExpr{ expr, debug?, fmt? }
+    str = str .. "{ "
+    local parts = {}
+    if exp.debug then parts[#parts + 1] = "debug" end
+    if exp.fmt then parts[#parts + 1] = "fmt=" .. string2str(exp.fmt) end
+    parts[#parts + 1] = exp2str(exp[1])
+    str = str .. table.concat(parts, ", ") .. " }"
   elseif tag == "Function" then -- `Function{ { `Id{ <string> }* `Dots? } block }
     str = str .. "{ "
     str = str .. parlist2str(exp[1]) .. ", "

@@ -28,7 +28,7 @@ expr:
   | `Boolean{ <boolean> }
   | `Number{ <number> }
   | `String{ <string> }
-  | `InterpStr{ ( `String | expr )* }   -- string chunks and interpolated exprs
+  | `InterpStr{ ( `String | `InterpExpr )* }   -- string chunks and interpolated exprs
   | `DotFn{ `String{ <string> } }        -- .abc -> function(x) return x.abc end
   | `DotPick{ expr* }                    -- .{x,y} -> function(x) return {x=x.x, y=x.y} end
   | `Function{ { `Id{ <string> }* `Dots? } block }
@@ -340,18 +340,29 @@ local function makeDottedField(keys, value)
   return { tag = "Pair", pos = keys[1].pos, end_pos = value.end_pos, keys[1], value }
 end
 
--- `abc {x}` -> `InterpStr{ `String "abc ", `Id "x" }` (joined by the formatter)
+-- `abc {x}` -> `InterpStr{ `String "abc ", `InterpExpr{ `Id "x" } }`
 local function makeInterpString(node)
   local chunks = {}
   for i, chunk in ipairs(node[1]) do
     if type(chunk) == "string" then
-      chunks[i] = { tag = "String", pos = node.pos, end_pos = node.end_pos,
-        literal = true, [1] = chunk }
+      chunks[i] = { tag = "String", pos = node.pos, end_pos = node.end_pos, [1] = chunk }
     else
       chunks[i] = chunk
     end
   end
   return { tag = "InterpStr", pos = node.pos, end_pos = node.end_pos, unpack(chunks) }
+end
+
+-- `{=expr:%d}` -> `InterpExpr{ expr, debug=true, fmt="%d" }`
+local function makeInterpExpr(debug, expr, fmt)
+  return {
+    tag = "InterpExpr",
+    pos = expr.pos,
+    end_pos = expr.end_pos,
+    debug = debug or nil,
+    fmt = fmt,
+    [1] = expr,
+  }
 end
 
 -- grammar
@@ -484,7 +495,7 @@ local G = {
       Cg(expectClosing(V "PrimaryExpr", V "FuncArgs", "ArrowCall")), "ArrowExpr")
   ),
   Call         = tagC("Invoke",
-        Cg(expectClosing(expectClosing(sym(":" * -P ":"), V "StrId", "NameMeth"), V "FuncArgs", "MethArgs")))
+        Cg(expectClosing(expectClosing(sym(":" * -P ":" * -P "%"), V "StrId", "NameMeth"), V "FuncArgs", "MethArgs")))
       + tagC("Call", V "FuncArgs"),
 
   FuncDef      = kw("function") * V "FuncBody",
@@ -541,8 +552,10 @@ local G = {
       + V "EscSeq"
       + P "{{" / "{" + P "}}" / "}"
       + (P(1) - S "`{}")) ^ 1),
-  InterpExpr   = P "{" * V "Skip" * expect(V "Expr", "ExprInterp")
-      * expectClosing(V "Skip", P "}", "CloseInterp"),
+  InterpExpr   = token(P "{") * token(P "=" * -P "=" * Cc(true) + Cc(false))
+      * expect(V "Expr", "ExprInterp")
+      * (P ":" * #P "%" * Cs((P(1) - P "}") ^ 0)) ^ -1
+      * expectClosing(V "Skip", P "}", "CloseInterp") / makeInterpExpr,
   ShortStr     = P '"' * Cs((V "EscSeq" + (P(1) - S '"\n')) ^ 0) * expect(P '"', "Quote")
       + P "'" * Cs((V "EscSeq" + (P(1) - S "'\n")) ^ 0) * expect(P "'", "Quote"),
 

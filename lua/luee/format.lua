@@ -357,12 +357,21 @@ function Ctx:exp2str(exp)
     str = number2str(exp[1])
   elseif tag == "String" then   -- `String{ <string> }
     str = string2str(exp[1])
-  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | expr )* }
+  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | `InterpExpr )* }
     local parts = {}
     for _, v in ipairs(exp) do
-      parts[#parts + 1] = v.literal and self:exp2str(v) or "tostring(" .. self:exp2str(v) .. ")"
+      parts[#parts + 1] = self:exp2str(v)
     end
     str = #parts > 0 and table.concat(parts, " .. ") or '""'
+  elseif tag == "InterpExpr" then -- `InterpExpr{ expr, debug?, fmt? }
+    local value = exp.fmt
+        and ("string.format(" .. string2str(exp.fmt) .. ", " .. self:exp2str(exp[1]) .. ")")
+        or ("tostring(" .. self:exp2str(exp[1]) .. ")")
+    if exp.debug then
+      str = string2str(self:exp2str(exp[1]) .. " = ") .. " .. " .. value
+    else
+      str = value
+    end
   elseif tag == "Function" then -- `Function{ { `Id{ <string> }* `Dots? } block }
     str = "function"
     str = str .. self:parlist2str(exp[1])

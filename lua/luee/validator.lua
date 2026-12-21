@@ -325,8 +325,10 @@ function traverse_exp(env, exp)
     return traverse_function(env, exp)
   elseif tag == "Table" then    -- `Table{ ( `Pair{ expr expr } | expr )* }
     return traverse_table(env, exp)
-  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | expr )* }
+  elseif tag == "InterpStr" then -- `InterpStr{ ( `String | `InterpExpr )* }
     return traverse_explist(env, exp)
+  elseif tag == "InterpExpr" then -- `InterpExpr{ expr, debug?, fmt? }
+    return traverse_exp(env, exp[1])
   elseif tag == "Op" then       -- `Op{ opid expr expr? }
     return traverse_op(env, exp)
   elseif tag == "Paren" then    -- `Paren{ expr }

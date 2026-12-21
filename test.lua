@@ -238,6 +238,34 @@ x = 1*(function(_dot_arg_1)return {a=_dot_arg_1["a"], b=_dot_arg_1["b"]} end)
 y = function(z)return (function(_dot_arg_2)return {a=_dot_arg_2["a"]} end) end ]=])
 end
 
+-- dot pick fields: numbers, strings, interpolated strings, bracketed exprs
+s = [=[
+f = .{1, 'str-11', `key {x}`, [lua_var], other_key}
+]=]
+e = [=[
+{ `Set{ { `Id "f" }, { `DotPick{ `Number "1", `String "str-11", `InterpStr{ `String "key ", `Id "x" }, `Id "lua_var", `String "other_key" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+f = (function(_dot_arg_1)local _dot_key_1="key " .. tostring(x);local _dot_key_2=lua_var;return {[1]=_dot_arg_1[1], ["str-11"]=_dot_arg_1["str-11"], [_dot_key_1]=_dot_arg_1[_dot_key_1], [_dot_key_2]=_dot_arg_1[_dot_key_2], other_key=_dot_arg_1["other_key"]} end)]=])
+end
+
+-- bracketed expressions are evaluated once as the key
+s = [=[
+f = .{[make_key()]}
+]=]
+e = [=[
+{ `Set{ { `Id "f" }, { `DotPick{ `Call{ `Id "make_key" } } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+f = (function(_dot_arg_1)local _dot_key_1=make_key();return {[_dot_key_1]=_dot_arg_1[_dot_key_1]} end)]=])
+end
+
 -- DotFnExpr binds tighter than multiplication but looser than unary operators
 s = [=[
 x = 1 * .abc
@@ -1981,6 +2009,48 @@ s = [=[
 ]=]
 e = [=[
 test.lua:1:1: syntax error, unexpected token, invalid start of statement
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- dot pick fields
+
+s = [=[
+f = .{}
+]=]
+e = [=[
+test.lua:1:7: syntax error, expected a field name, literal, or bracketed expression in '.{...}'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+f = .{x,}
+]=]
+e = [=[
+test.lua:1:9: syntax error, expected a field name, literal, or bracketed expression after ',' in '.{...}'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+f = .{[x}
+]=]
+e = [=[
+test.lua:1:9: syntax error, expected ']' to close the pick expression
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+s = [=[
+f = .{1 2}
+]=]
+e = [=[
+test.lua:1:9: syntax error, expected '}' to close the field pick
 ]=]
 
 r = parse(s)

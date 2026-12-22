@@ -6,7 +6,7 @@ local format = require "luee.format"
 local validator = require "luee.validator"
 
 -- expected result, result, subject
-local e, r, s
+local e, r, s, l
 
 local filename = "test.lua"
 
@@ -48,8 +48,8 @@ local function parse(src)
   return result .. "\n"
 end
 
-local function sum(l)
-  return vim.iter(l):fold(0, function(acc, x)
+local function sum(xs)
+  return vim.iter(xs):fold(0, function(acc, x)
     return acc + x
   end)
 end
@@ -672,11 +672,12 @@ t = `abc {x}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "abc ", `InterpExpr{ `Id "x" } } } } }
 ]=]
+l = [=[
+t = "abc " .. tostring(x)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "abc " .. tostring(x)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 s = [=[
@@ -685,11 +686,12 @@ t = `a {x} b {y+1}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "a ", `InterpExpr{ `Id "x" }, `String " b ", `InterpExpr{ `Op{ "add", `Id "y", `Number "1" } } } } } }
 ]=]
+l = [=[
+t = "a " .. tostring(x) .. " b " .. tostring(y+1)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "a " .. tostring(x) .. " b " .. tostring(y+1)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- {{ and }} escape to literal braces
@@ -699,11 +701,12 @@ t = `{{x}} and {x}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "{x} and ", `InterpExpr{ `Id "x" } } } } }
 ]=]
+l = [=[
+t = "{x} and " .. tostring(x)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "{x} and " .. tostring(x)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- braces in expressions are parsed by the expression grammar
@@ -713,11 +716,12 @@ t = `{ {x = 1} }`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ `Table{ `Pair{ `String "x", `Number "1" } } } } } } }
 ]=]
+l = [=[
+t = tostring({ ["x"] = 1 })]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = tostring({ ["x"] = 1 })]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- nested interpolated strings
@@ -727,11 +731,12 @@ t = `nested {`in {x}`}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "nested ", `InterpExpr{ `InterpStr{ `String "in ", `InterpExpr{ `Id "x" } } } } } } }
 ]=]
+l = [=[
+t = "nested " .. tostring("in " .. tostring(x))]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "nested " .. tostring("in " .. tostring(x))]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- suffixes apply to the interpolated string
@@ -741,11 +746,12 @@ t = `hi {x}`:sub(1)
 e = [=[
 { `Set{ { `Id "t" }, { `Invoke{ `InterpStr{ `String "hi ", `InterpExpr{ `Id "x" } }, `String "sub", `Number "1" } } } }
 ]=]
+l = [=[
+t = ("hi " .. tostring(x)):sub(1)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = ("hi " .. tostring(x)):sub(1)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- interpolated String expressions are still passed through tostring
@@ -755,11 +761,12 @@ t = `{"hi"} {x}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ `String "hi" }, `String " ", `InterpExpr{ `Id "x" } } } } }
 ]=]
+l = [=[
+t = tostring("hi") .. " " .. tostring(x)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = tostring("hi") .. " " .. tostring(x)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- format modifiers in interpolated strings use string.format
@@ -769,11 +776,12 @@ t = `0x{value:%x}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "0x", `InterpExpr{ fmt="%x", `Id "value" } } } } }
 ]=]
+l = [=[
+t = "0x" .. string.format("%x", value)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "0x" .. string.format("%x", value)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- format modifiers can include literal braces
@@ -783,11 +791,12 @@ t = `{value:%q}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ fmt="%q", `Id "value" } } } } }
 ]=]
+l = [=[
+t = string.format("%q", value)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = string.format("%q", value)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- format modifier width/precision forms
@@ -797,7 +806,8 @@ t = `{a:%10d} {b:%-10d} {c:%.10d} {d:%d}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ fmt="%10d", `Id "a" }, `String " ", `InterpExpr{ fmt="%-10d", `Id "b" }, `String " ", `InterpExpr{ fmt="%.10d", `Id "c" }, `String " ", `InterpExpr{ fmt="%d", `Id "d" } } } } }
 ]=]
-l = [=[t = string.format("%10d", a) .. " " .. string.format("%-10d", b) .. " " .. string.format("%.10d", c) .. " " .. string.format("%d", d)]=]
+l = [=[
+t = string.format("%10d", a) .. " " .. string.format("%-10d", b) .. " " .. string.format("%.10d", c) .. " " .. string.format("%d", d)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
@@ -811,11 +821,12 @@ t = `hi {x:foo()}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "hi ", `InterpExpr{ `Invoke{ `Id "x", `String "foo" } } } } } }
 ]=]
+l = [=[
+t = "hi " .. tostring(x:foo())]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "hi " .. tostring(x:foo())]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- method calls with format modifiers in interpolations
@@ -825,11 +836,12 @@ t = `hi {x:foo():%d}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "hi ", `InterpExpr{ fmt="%d", `Invoke{ `Id "x", `String "foo" } } } } } }
 ]=]
+l = [=[
+t = "hi " .. string.format("%d", x:foo())]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "hi " .. string.format("%d", x:foo())]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- debug interpolations: `{=expr}` renders "expr = <value>"
@@ -839,11 +851,12 @@ t = `ok. {=x}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "ok. ", `InterpExpr{ debug, `Id "x" } } } } }
 ]=]
+l = [=[
+t = "ok. " .. "x = " .. tostring(x)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "ok. " .. "x = " .. tostring(x)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- debug interpolations can use format modifiers
@@ -853,11 +866,12 @@ t = `ok. {=x:%d}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `String "ok. ", `InterpExpr{ debug, fmt="%d", `Id "x" } } } } }
 ]=]
+l = [=[
+t = "ok. " .. "x = " .. string.format("%d", x)]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "ok. " .. "x = " .. string.format("%d", x)]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- debug interpolations work for arbitrary expressions
@@ -867,11 +881,12 @@ t = `{=x:foo():%d}`
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ debug, fmt="%d", `Invoke{ `Id "x", `String "foo" } } } } } }
 ]=]
+l = [=[
+t = "x:foo() = " .. string.format("%d", x:foo())]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = "x:foo() = " .. string.format("%d", x:foo())]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- empty interpolated strings
@@ -881,11 +896,12 @@ t = ``
 e = [=[
 { `Set{ { `Id "t" }, { `InterpStr{  } } } }
 ]=]
+l = [=[
+t = ""]=]
 
 r = parse(s)
 if assert_eq(r, e) then
-  assert_eq(format.tostring(parser.parse(s, filename)),
-    [=[t = ""]=])
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
 end
 
 -- syntax error

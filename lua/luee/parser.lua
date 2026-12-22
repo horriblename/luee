@@ -554,7 +554,7 @@ local G = {
       + (P(1) - S "`{}")) ^ 1),
   InterpExpr   = token(P "{") * token(P "=" * -P "=" * Cc(true) + Cc(false))
       * expect(V "Expr", "ExprInterp")
-      * (P ":" * #P "%" * Cs((P(1) - P "}") ^ 0)) ^ -1
+      * (P ":" * C(P "%" * (S ".-") ^ -1 * digit ^ 0 * alpha)) ^ -1
       * expectClosing(V "Skip", P "}", "CloseInterp") / makeInterpExpr,
   ShortStr     = P '"' * Cs((V "EscSeq" + (P(1) - S '"\n')) ^ 0) * expect(P '"', "Quote")
       + P "'" * Cs((V "EscSeq" + (P(1) - S "'\n")) ^ 0) * expect(P "'", "Quote"),

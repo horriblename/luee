@@ -790,6 +790,20 @@ if assert_eq(r, e) then
     [=[t = string.format("%q", value)]=])
 end
 
+-- format modifier width/precision forms
+s = [=[
+t = `{a:%10d} {b:%-10d} {c:%.10d} {d:%d}`
+]=]
+e = [=[
+{ `Set{ { `Id "t" }, { `InterpStr{ `InterpExpr{ fmt="%10d", `Id "a" }, `String " ", `InterpExpr{ fmt="%-10d", `Id "b" }, `String " ", `InterpExpr{ fmt="%.10d", `Id "c" }, `String " ", `InterpExpr{ fmt="%d", `Id "d" } } } } }
+]=]
+l = [=[t = string.format("%10d", a) .. " " .. string.format("%-10d", b) .. " " .. string.format("%.10d", c) .. " " .. string.format("%d", d)]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), l)
+end
+
 -- method calls in interpolations
 s = [=[
 t = `hi {x:foo()}`

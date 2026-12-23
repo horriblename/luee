@@ -72,6 +72,7 @@ function var2str(var)
   elseif tag == "Index" or     -- `Index{ expr expr }
       tag == "ArrowIndex" then -- `ArrowIndex{expr expr expr*}
     str = str .. "{ "
+    if tag == "ArrowIndex" and var.is_method then str = str .. "is_method, " end
     str = str .. exp2str(var[1]) .. ", "
     str = str .. exp2str(var[2])
     if var[3] then -- ArrowIndex only, if any

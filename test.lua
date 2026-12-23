@@ -365,6 +365,24 @@ e = [=[
 r = parse(s)
 assert_eq(r, e)
 
+-- arrow "index" with indexed call on RHS
+s = [=[
+x = a.b->foo.bar()->faz.baz(1, 2)
+z = a->foo[1]()
+w = a->obj:method(1)
+]=]
+e = [=[
+{ `Set{ { `Id "x" }, { `ArrowIndex{ `ArrowIndex{ `Index{ `Id "a", `String "b" }, `Index{ `Id "foo", `String "bar" } }, `Index{ `Id "faz", `String "baz" }, `Number "1", `Number "2" } } }, `Set{ { `Id "z" }, { `ArrowIndex{ `Id "a", `Index{ `Id "foo", `Number "1" } } } }, `Set{ { `Id "w" }, { `ArrowIndex{ is_method, `Id "a", `Id "obj", `String "method", `Number "1" } } } }
+]=]
+
+r = parse(s)
+if assert_eq(r, e) then
+  assert_eq(format.tostring(parser.parse(s, filename)), [=[
+x = faz["baz"](foo["bar"](a["b"]), 1, 2)
+z = foo[1](a)
+w = obj:method(a, 1)]=])
+end
+
 -- chained dot index with string
 
 s = [=[
@@ -2101,6 +2119,18 @@ assert_eq(r, e)
 
 s = [=[
 a = x.1->y
+]=]
+e = [=[
+test.lua:2:1: syntax error, expected a call on right-hand-side of '->'
+]=]
+
+r = parse(s)
+assert_eq(r, e)
+
+-- arrow "index" with non-call indexed RHS
+
+s = [=[
+a = x.1->y.z
 ]=]
 e = [=[
 test.lua:2:1: syntax error, expected a call on right-hand-side of '->'

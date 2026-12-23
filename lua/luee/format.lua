@@ -167,10 +167,15 @@ function Ctx:var2str(var)
     str = str .. "["
     str = str .. self:exp2str(var[2])
     str = str .. "]"
-  elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr expr expr* }
-    str = self:exp2str(var[2])
+  elseif tag == "ArrowIndex" then -- `ArrowIndex{ expr* }
+    if var.is_method then
+      str = self:exp2str(var[2]) .. ":" .. var[3][1]
+    else
+      str = self:exp2str(var[2])
+    end
     str = str .. "(" .. self:exp2str(var[1])
-    for i = 3, #var do
+    local first_arg = var.is_method and 4 or 3
+    for i = first_arg, #var do
       str = str .. ", " .. self:exp2str(var[i])
     end
     str = str .. ")"

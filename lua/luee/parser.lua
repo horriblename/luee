@@ -301,6 +301,22 @@ local function markMethod(t, method)
   return t
 end
 
+-- a->f(x) -> `ArrowIndex{ a, `Id "f", `Id "x" }
+-- a->obj:method(x) -> `ArrowIndex{ is_method, a, `Id "obj", `String "method", `Id "x" }
+local function makeArrowIndex(lhs, target, call)
+  local t = { tag = "ArrowIndex", pos = lhs.pos, end_pos = call.end_pos, lhs, target }
+  local first_arg = 1
+  if call.tag == "Invoke" then
+    t.is_method = true
+    t[#t + 1] = call[1] -- method name `String
+    first_arg = 2
+  end
+  for i = first_arg, #call do
+    t[#t + 1] = call[i]
+  end
+  return t
+end
+
 local function makeIndexOrCall(t1, t2)
   if t2.tag == "Call" or t2.tag == "Invoke" then
     local t = { tag = t2.tag, pos = t1.pos, end_pos = t2.end_pos, [1] = t1 }
@@ -309,7 +325,7 @@ local function makeIndexOrCall(t1, t2)
     end
     return t
   elseif t2.tag == "ArrowIndex" then
-    return { tag = "ArrowIndex", pos = t1.pos, end_pos = t2.end_pos, t1, unpack(t2) }
+    return makeArrowIndex(t1, t2.ArrowTarget, t2[1])
   end
   return { tag = "Index", pos = t1.pos, end_pos = t2.end_pos, [1] = t1, [2] = t2[1] }
 end
@@ -477,9 +493,9 @@ local G = {
     return exp.tag == "Id" or exp.tag == "Index" or exp.tag == "Commat", exp
   end),
 
-  -- FIXME: a->f(x) is parsed as (a->f)(x) :c
-  SuffixedExpr = Cf(V "PrimaryExpr" * (V "Index" + V "Call" + V "ArrowIndex") ^ 0, makeIndexOrCall)
-      + tagC("Commat", V "CommatToken"),
+  SuffixedExpr = V "CallExpr" + tagC("Commat", V "CommatToken"),
+  IndexExpr    = Cf(V "PrimaryExpr" * V "Index" ^ 0, makeIndexOrCall),
+  CallExpr     = Cf(V "IndexExpr" * (V "Index" + V "Call" + V "ArrowIndex") ^ 0, makeIndexOrCall),
   PrimaryExpr  = V "Id" + V "InterpStr"
       + tagC("Paren", sym("(") * expectClosing(expect(V "Expr", "ExprParen"), sym(")"), "CParenExpr")),
   Index        = tagC("DotIndex",
@@ -489,10 +505,10 @@ local G = {
         sym("[" * -P(S "=["))
         * expectClosing(expect(V "Expr", "ExprIndex"), sym("]"), "CBracketIndex")),
   -- It's only called Arrow"Index" because I want it to have the same binding power as index operators.
-  -- PrimaryExpr as RHS allows "x->2" and "x->true" but like, they're just semantic errors :)
+  -- RHS is an IndexExpr followed by a call, e.g. `a->foo.bar()`.
   ArrowIndex   = tagC("ArrowIndex",
     expectClosing(sym("->"),
-      Cg(expectClosing(V "PrimaryExpr", V "FuncArgs", "ArrowCall")), "ArrowExpr")
+      expectClosing(Cg(V "IndexExpr", "ArrowTarget"), V "Call", "ArrowCall"), "ArrowExpr")
   ),
   Call         = tagC("Invoke",
         Cg(expectClosing(expectClosing(sym(":" * -P ":" * -P "%"), V "StrId", "NameMeth"), V "FuncArgs", "MethArgs")))
